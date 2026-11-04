@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Frostline</title>
+    <meta name="description" content="Keep a perpetual train, and the classes aboard it, in balance as it circles a frozen world." />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <canvas id="snow" aria-hidden="true"></canvas>
+
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">❄</span>
+          <span class="brand-name">FROSTLINE</span>
+        </div>
+        <div class="dayinfo" id="dayinfo"></div>
+        <div class="top-actions">
+          <button class="btn ghost" data-action="help">How to play</button>
+          <button class="btn ghost" data-action="new">New game</button>
+        </div>
+      </header>
+
+      <section class="resources" id="resources"></section>
+
+      <section class="route" id="route"></section>
+
+      <section class="train-view" id="train-view">
+        <div class="sky"></div>
+        <div class="layer far"></div>
+        <div class="layer near"></div>
+        <div class="track"></div>
+        <div class="train-scroll" id="train-scroll">
+          <div class="train" id="train"></div>
+        </div>
+      </section>
+
+      <div class="warnings" id="warnings"></div>
+
+      <main class="grid">
+        <section class="panel panel-classes">
+          <h2>Passengers</h2>
+          <div id="classes"></div>
+        </section>
+        <section class="panel panel-labor">
+          <h2>Labour</h2>
+          <div id="labor"></div>
+        </section>
+        <section class="panel panel-command">
+          <h2>Command</h2>
+          <div id="command"></div>
+        </section>
+        <section class="panel panel-log">
+          <h2>Logbook</h2>
+          <div id="log" class="log"></div>
+        </section>
+      </main>
+
+      <footer class="advance-bar">
+        <button class="btn primary big" id="advance" data-action="advance"></button>
+        <span class="kbd-hint">Space to advance · 1–3 to choose</span>
+      </footer>
+    </div>
+
+    <div class="modal-backdrop" id="modal" hidden>
+      <div class="modal" id="modal-body" role="dialog" aria-modal="true"></div>
+    </div>
+
+    <script src="js/data.js"></script>
+    <script src="js/sim.js"></script>
+    <script src="js/events.js"></script>
+    <script src="js/ui.js"></script>
+  </body>
+</html>
