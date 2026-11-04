@@ -279,6 +279,7 @@
     else if (kind === 'over') body.innerHTML = overHTML();
     else if (kind === 'intro') body.innerHTML = introHTML();
     else if (kind === 'car') body.innerHTML = carModalHTML(e);
+    else if (kind === 'confirm-new') body.innerHTML = confirmNewHTML();
   }
 
   function eventHTML() {
@@ -377,6 +378,23 @@
     snow.wind = sp / 110;
   }
 
+  function confirmNewHTML() {
+    return `<div class="modal-kicker">Day ${S.day} · ${fmt(S.distance)} km travelled</div>
+      <h2>Abandon this journey?</h2>
+      <p>Your current train and everyone on it will be lost, and a new journey starts from day 1.</p>
+      <div class="modal-actions">
+        <button class="btn danger" data-action="new-yes">Abandon and start over</button>
+        <button class="btn ghost" data-action="close">Keep playing</button>
+      </div>`;
+  }
+
+  function startNew() {
+    S = FL.newGame();
+    ui.modal = null;
+    ui.trainScrolled = false;
+    save();
+  }
+
   // ---------- input ----------
   function act(action, el, ev) {
     const shift = ev && ev.shiftKey;
@@ -434,10 +452,14 @@
         closeModal();
         return;
       case 'new':
-        if (S && !S.over && S.day > 1 && ui.modal !== 'intro' && !window.confirm('Abandon this journey and start a new one?')) return;
-        S = FL.newGame();
-        ui.modal = null;
-        save();
+        if (S && !S.over && S.day > 1 && ui.modal !== 'intro') {
+          openModal('confirm-new');
+          return;
+        }
+        startNew();
+        break;
+      case 'new-yes':
+        startNew();
         break;
       default:
         return;
@@ -467,7 +489,7 @@
       if (btn && !btn.disabled) act('choose', btn, ev);
       return;
     }
-    if (ev.key === 'Escape' && (ui.modal === 'car' || ui.modal === 'intro')) return closeModal();
+    if (ev.key === 'Escape' && (ui.modal === 'car' || ui.modal === 'intro' || ui.modal === 'confirm-new')) return closeModal();
     if ((ev.key === ' ' || ev.key === 'Enter') && !ui.modal && !S.pendingEvent && !S.over) {
       if (ev.target.closest('button') && ev.key === 'Enter') return;
       ev.preventDefault();
@@ -475,7 +497,7 @@
     }
   });
   $('#modal').addEventListener('click', (ev) => {
-    if (ev.target.id === 'modal' && (ui.modal === 'car' || ui.modal === 'intro') && !S.pendingEvent && !S.over) closeModal();
+    if (ev.target.id === 'modal' && (ui.modal === 'car' || ui.modal === 'intro' || ui.modal === 'confirm-new') && !S.pendingEvent && !S.over) closeModal();
   });
 
   // ---------- snow ----------
