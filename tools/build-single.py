@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ['data', 'sim', 'events', 'map', 'ui']
+SCRIPTS = ['data', 'sim', 'events', 'audio', 'map', 'ui']
 
 html = (ROOT / 'index.html').read_text()
 body = html.split('<body>', 1)[1].split('</body>', 1)[0]

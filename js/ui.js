@@ -7,7 +7,7 @@
   let S = null;
   const ui = {
     modal: null, carId: null, confirmDecouple: false, drawer: null, cls: 'tail',
-    auto: false, animating: false, autoTimer: 0, logSeen: 0, following: true,
+    running: true, speed: 1, logSeen: 0, following: true, clockText: '',
   };
 
   // ---------- icons ----------
@@ -24,6 +24,10 @@
     log: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5Z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 11h6"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.6M12 16.8v.2"/>',
     restart: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4v4h4"/>',
+    sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+    mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="m16 9.5 5 5m0-5-5 5"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5V5m0 14v2.5M2.5 12H5m14 0h2.5M5.3 5.3l1.8 1.8m9.8 9.8 1.8 1.8M5.3 18.7l1.8-1.8m9.8-9.8 1.8-1.8"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
     target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
@@ -60,6 +64,8 @@
   // ---------- render ----------
   function render() {
     const e = FL.computeEconomy(S);
+    // Tell the map how far the train will have rolled by midnight.
+    FL.Map.setPlan(Math.min(FL.ROUTE_TOTAL, S.distance + Math.max(0, e.speedNext)));
     renderTop(e);
     renderClassHud(e);
     renderWarnings(e);
@@ -71,7 +77,7 @@
   }
 
   function renderTop(e) {
-    $('#day').innerHTML = `Day <b>${S.day}</b>`;
+    $('#day').innerHTML = `Day <b>${S.day}</b><span class="clock" id="clock">${ui.clockText}</span>`;
     const r = S.res;
     const pill = (icon, label, value, delta, title, warn) =>
       `<div class="pill${warn ? ' warn' : ''}" title="${esc(title)}">${ic(icon)}<span class="pill-main"><span class="pill-lbl">${label}</span><span class="pill-val">${value}</span></span>${delta != null ? `<span class="pill-d ${dc(delta)}">${sgn(delta)}</span>` : ''}</div>`;
@@ -159,14 +165,33 @@
   }
 
   function renderTime() {
+    const p = $('#play');
+    p.innerHTML = ui.running ? `${ic('pause')}<span>Pause</span>` : `${ic('play')}<span>Play</span>`;
+    p.classList.toggle('paused', !ui.running);
+    p.disabled = !!S.over;
+    $('#speed').innerHTML = [1, 2, 4]
+      .map((r) => `<button class="seg-btn${ui.speed === r ? ' on' : ''}" data-action="speed" data-v="${r}" aria-label="Speed ${r}x">${r}×</button>`)
+      .join('');
     const b = $('#advance');
-    const blocked = !!(S.over || S.pendingEvent || ui.animating);
-    b.disabled = blocked;
-    b.innerHTML = S.over ? 'Journey over' : S.pendingEvent && !ui.animating ? 'Decide first' : `${ic('next')}<span>Next day</span>`;
-    const a = $('#auto');
-    a.innerHTML = ui.auto ? `${ic('pause')}<span>Pause</span>` : `${ic('play')}<span>Auto</span>`;
-    a.classList.toggle('on', ui.auto);
-    a.disabled = !!S.over;
+    b.disabled = !!(S.over || S.pendingEvent || FL.Map.clock.ff);
+    b.innerHTML = S.over ? 'Journey over' : S.pendingEvent ? 'Decide first' : `${ic('next')}<span>Next day</span>`;
+    $('#sound').innerHTML = ic(FL.Audio.enabled ? 'sound' : 'mute');
+    $('#sound').classList.toggle('on', FL.Audio.enabled);
+  }
+
+  function clockLabel(t) {
+    const mins = Math.floor((t * 24 * 60) / 10) * 10;
+    const hh = String(Math.floor(mins / 60) % 24).padStart(2, '0');
+    const mm = String(mins % 60).padStart(2, '0');
+    const dark = t < 0.15 || t > 0.85;
+    return `${ic(dark ? 'moon' : 'sun')}${hh}:${mm}`;
+  }
+  function onTick(t) {
+    const txt = clockLabel(t);
+    if (txt === ui.clockText) return;
+    ui.clockText = txt;
+    const el = $('#clock');
+    if (el) el.innerHTML = txt;
   }
 
   // ---------- drawers ----------
@@ -293,10 +318,8 @@
     const wrap = $('#modal');
     const body = $('#modal-body');
     let kind = ui.modal;
-    if (!ui.animating) {
-      if (S.over) kind = 'over';
-      else if (S.pendingEvent) kind = 'event';
-    } else if (kind !== 'intro') kind = null;
+    if (S.over) kind = 'over';
+    else if (S.pendingEvent) kind = 'event';
     if (!kind) {
       wrap.hidden = true;
       body.className = 'modal';
@@ -347,7 +370,7 @@
       <p>The world froze. The last warm place is a train that can never stop. It circles the dead planet on one loop of track, with 255 survivors packed in by class: the <b class="t-tail">Tail</b>, the workers of <b class="t-third">Third</b>, the clerks of <b class="t-second">Second</b> and the financiers of <b class="t-first">First</b>.</p>
       <p>You are the new Conductor. Bring the train <b>6,000 km</b> around the loop to Halvard Terminus.</p>
       <div class="howto">
-        <div><b>Next day</b> moves the train. Turn on <b>Auto</b> to let the days roll; it stops for every decision.</div>
+        <div><b>Time rolls on</b> and the train never stops. Each night marks a new day. <b>Space</b> pauses, <b>Next day</b> skips ahead, and decisions pause the clock.</div>
         <div><b>Passengers:</b> rations and heat set each class's mood. Low mood breeds unrest. The third uprising is a revolution.</div>
         <div><b>First Class</b> commands the guards. Lose their loyalty and you are deposed.</div>
         <div><b>Labour</b> grows food, melts water, crews the engine and makes parts.</div>
@@ -402,22 +425,25 @@
     return { food: S.res.food, water: S.res.water, parts: S.res.parts, deaths: S.deaths, births: S.births, log: S.log.length };
   }
 
-  function advance() {
-    clearTimeout(ui.autoTimer);
-    if (ui.animating || S.over || S.pendingEvent || ui.modal) return;
+  // The map calls this when its clock reaches midnight: simulate the day that just ended.
+  function onMidnight() {
     const before = snapshot();
-    const from = S.distance;
     FL.step(S);
     save();
-    ui.animating = true;
+    FL.Map.clearFloats();
+    dayFeedback(before);
+    render();
+    if (S.over) FL.Audio.chime(S.over.win ? 'win' : 'lose');
+    else if (S.pendingEvent) FL.Audio.chime(S.pendingEvent.id === 'uprising' ? 'crisis' : 'event');
+    else FL.Audio.chime('day');
+  }
+  const canRun = () => ui.running && !S.over && !S.pendingEvent && !ui.modal && document.visibilityState !== 'hidden';
+
+  function nextDay() {
+    if (S.over || S.pendingEvent || ui.modal) return;
+    ui.running = true;
+    FL.Map.fastForward();
     renderTime();
-    const dur = FL.clamp((S.distance - from) * 13, 600, 1500);
-    FL.Map.animateTo(from, S.distance, dur, () => {
-      ui.animating = false;
-      dayFeedback(before);
-      render();
-      scheduleAuto();
-    });
   }
 
   function dayFeedback(b) {
@@ -450,16 +476,10 @@
     }, 6500);
   }
 
-  function scheduleAuto() {
-    clearTimeout(ui.autoTimer);
-    if (ui.auto && !S.over && !S.pendingEvent && !ui.modal && !ui.animating) ui.autoTimer = setTimeout(advance, 650);
-  }
-
   // ---------- input ----------
   function openModal(kind) {
     ui.modal = kind;
     ui.confirmDecouple = false;
-    clearTimeout(ui.autoTimer);
     render();
   }
   function closeModal() {
@@ -467,14 +487,14 @@
     ui.carId = null;
     FL.Map.selectedId = null;
     render();
-    scheduleAuto();
   }
   function startNew() {
     S = FL.newGame();
     ui.modal = null;
     ui.logSeen = 0;
     ui.drawer = null;
-    FL.Map.follow();
+    ui.running = true;
+    FL.Map.syncHead(S.distance, 0.3);
     save();
   }
 
@@ -482,13 +502,21 @@
     const shift = ev && ev.shiftKey;
     switch (action) {
       case 'advance':
-        advance();
+        nextDay();
         return;
-      case 'auto':
-        ui.auto = !ui.auto;
+      case 'play':
+        ui.running = !ui.running;
         renderTime();
-        if (ui.auto) advance();
-        else clearTimeout(ui.autoTimer);
+        return;
+      case 'speed':
+        ui.speed = +el.dataset.v;
+        FL.Map.setRate(ui.speed);
+        renderTime();
+        return;
+      case 'sound':
+        FL.Audio.setMuted(FL.Audio.enabled);
+        FL.Audio.start();
+        renderTime();
         return;
       case 'tab':
         ui.drawer = ui.drawer === el.dataset.tab ? null : el.dataset.tab;
@@ -545,7 +573,6 @@
         FL.resolveEvent(S, +el.dataset.i);
         save();
         render();
-        scheduleAuto();
         return;
       case 'help':
         openModal('intro');
@@ -590,7 +617,7 @@
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.target.closest('input, textarea, select')) return;
-    if (S.pendingEvent && !S.over && !ui.animating && /^[1-9]$/.test(ev.key)) {
+    if (S.pendingEvent && !S.over && /^[1-9]$/.test(ev.key)) {
       const btn = document.querySelector(`[data-action="choose"][data-i="${+ev.key - 1}"]`);
       if (btn && !btn.disabled) act('choose', btn, ev);
       return;
@@ -602,11 +629,15 @@
         return render();
       }
     }
+    if (ev.key === 'm' || ev.key === 'M') return act('sound', null, ev);
     if (ui.modal || S.pendingEvent || S.over) return;
-    if (ev.key === ' ' || (ev.key === 'Enter' && !ev.target.closest('button'))) {
+    if (ev.key === ' ') {
       ev.preventDefault();
-      advance();
-    } else if (ev.key === 'a' || ev.key === 'A') act('auto', null, ev);
+      act('play', null, ev);
+    } else if (ev.key === 'n' || ev.key === 'N' || (ev.key === 'Enter' && !ev.target.closest('button'))) {
+      ev.preventDefault();
+      nextDay();
+    }
   });
   $('#modal').addEventListener('click', (ev) => {
     if (ev.target.id === 'modal' && ['car', 'intro', 'confirm-new'].includes(ui.modal)) closeModal();
@@ -628,6 +659,16 @@
       if (b) b.classList.toggle('on', f);
     },
     onReady: () => $('#loading').classList.add('gone'),
+    canRun,
+    onMidnight,
+    onTick,
   });
+  FL.Map.syncHead(S.distance, 0.3);
+  // Browsers only allow sound after the player interacts with the page.
+  const wake = () => {
+    if (FL.Audio.enabled) FL.Audio.start();
+  };
+  document.addEventListener('pointerdown', wake);
+  document.addEventListener('keydown', wake);
   render();
 })();

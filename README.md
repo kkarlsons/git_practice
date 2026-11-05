@@ -20,7 +20,9 @@ Progress autosaves in your browser.
 
 The game is a top-down map of a frozen world. Your train drives a loop of track through eight regions: ash plains, a mountain pass, a frozen sea, a drowned city, a tunnel, a glacier, a whiteout steppe and the terminus yards.
 
-Press **Next day** (or Space) and the train drives that day's distance across the map. Turn on **Auto** (or press A) to let the days roll; it pauses for every decision. Drag to pan, scroll or pinch to zoom, and click any car to inspect, repair or decouple it.
+Time runs on its own and the train never stops rolling. Each day ends with a short night: the map darkens, the windows and the headlight glow, and dawn brings the next day's news. **Space** pauses, the 1×/2×/4× buttons change the pace, and **Next day** (or N) skips to the next midnight. Every decision pauses the clock. Drag to pan, scroll or pinch to zoom, and click any car to inspect, repair or decouple it.
+
+The soundscape is generated live in the browser: wind that changes with the region, the rumble and clack of the rails, a low drone at night and bells for events. Toggle it with the speaker button or M.
 
 Every system lives in a drawer on the dock: Passengers, Labour, Engine, Train and Log. The class bars on the left and the resource bar on top stay visible the whole time.
 
@@ -43,7 +45,8 @@ css/style.css      all styling
 js/data.js         classes, cars, route, policies (tuning numbers live here)
 js/sim.js          simulation core: state, economy, the day step (no DOM)
 js/events.js       event deck
-js/map.js          procedural world map, track, animated train, camera
+js/audio.js        generated ambience and bells (Web Audio, no files)
+js/map.js          procedural world map, track, train, day/night, camera
 js/ui.js           HUD, drawers, modals and input
 tools/sim-test.js  headless balance check
 tools/build-single.py  bundles everything into one HTML file for hosting

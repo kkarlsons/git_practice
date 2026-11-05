@@ -68,6 +68,8 @@ h2, h3, h4, p { margin: 0; }
 .brand-name { font: 800 24px/1 var(--display); letter-spacing: 0.28em; color: #fff; }
 .day { font: 600 16px var(--display); letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; }
 .day b { color: var(--amber); font-size: 22px; }
+.clock { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; color: #cfdbea; font-variant-numeric: tabular-nums; }
+.clock .ic { width: 15px; height: 15px; color: var(--amber); }
 .res-row { display: flex; gap: 6px; flex: 1; justify-content: center; flex-wrap: wrap; min-width: 0; }
 .pill { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.04); border: 1px solid transparent; }
 .pill .ic { color: var(--muted); }
@@ -151,7 +153,10 @@ h2, h3, h4, p { margin: 0; }
 .btn.next { padding: 14px 26px; font: 800 20px var(--display); letter-spacing: 0.12em; text-transform: uppercase; min-width: 190px; box-shadow: 0 6px 24px rgba(255, 160, 60, 0.28); }
 .btn.next .ic { width: 20px; height: 20px; }
 .btn.auto { padding: 14px 18px; }
-.btn.auto.on { color: var(--amber); border-color: var(--amber); }
+.btn.auto.paused { color: var(--amber); border-color: var(--amber); animation: alarm-soft 1.6s ease-in-out infinite; }
+@keyframes alarm-soft { 50% { box-shadow: 0 0 0 2px rgba(255, 180, 84, 0.35); } }
+.seg-group.speed { align-self: stretch; background: var(--glass-strong); border-radius: 10px; }
+.seg-group.speed .seg-btn { padding: 0 12px; font: 700 16px var(--display); letter-spacing: 0.04em; }
 .btn.ghost { background: transparent; }
 .btn.danger { background: #8a2323; border-color: var(--bad); color: #fff; }
 
@@ -316,7 +321,10 @@ h2, h3, h4, p { margin: 0; }
 /* ---------- phones ---------- */
 @media (max-width: 680px) {
   .hud-top { gap: 8px; padding: 8px 8px 8px 12px; }
-  .brand-name { font-size: 19px; }
+  .brand { gap: 8px; min-width: 0; flex: 1; }
+  .brand-name { font-size: 17px; letter-spacing: 0.14em; }
+  .day { font-size: 14px; }
+  .day b { font-size: 19px; }
   .res-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .pill { padding: 4px 6px; gap: 5px; }
   .pill .ic { width: 14px; height: 14px; }
@@ -329,21 +337,25 @@ h2, h3, h4, p { margin: 0; }
   .cls-chip { flex: 1; min-width: 0; padding: 5px 7px 6px; }
   .cls-name { font-size: 13px; }
   .cls-pop { display: none; }
-  .toasts { position: fixed; left: var(--edge-l); right: var(--edge-r); bottom: calc(var(--edge-b) + 76px); flex-direction: column-reverse; }
+  .toasts { position: fixed; left: var(--edge-l); right: var(--edge-r); bottom: calc(var(--edge-b) + 124px); flex-direction: column-reverse; }
   .toast:nth-child(n + 3) { display: none; }
   .hud-right { top: calc(var(--edge-t) + 196px); width: auto; }
   .minimap-wrap, .region { display: none; }
   .map-ctrl { flex-direction: column; }
   .warnings { top: calc(var(--edge-t) + 196px); left: var(--edge-l); transform: none; max-width: calc(100% - 90px); justify-content: flex-start; }
-  .drawer { left: var(--edge-l); right: var(--edge-r); width: auto; top: auto; bottom: calc(var(--edge-b) + 72px); max-height: 64%; animation-name: sheet-in; }
+  .drawer { left: var(--edge-l); right: var(--edge-r); width: auto; top: auto; bottom: calc(var(--edge-b) + 120px); max-height: 58%; animation-name: sheet-in; }
   @keyframes sheet-in { from { opacity: 0; transform: translateY(16px); } }
-  .hud-bottom { gap: 6px; }
+  .hud-bottom { gap: 6px; flex-wrap: wrap; }
+  .time-ctrl { order: -1; width: 100%; gap: 6px; }
+  .time-ctrl .btn.next { flex: 1; }
+  .dock { width: 100%; flex: none; }
   .dock { padding: 3px; gap: 0; flex: 1; justify-content: space-between; min-width: 0; }
   .dock-btn { padding: 10px; flex: 1; justify-content: center; }
   .btn.auto { padding: 12px; }
   .btn.auto span { display: none; }
   .btn.next { min-width: 0; padding: 12px 14px; font-size: 17px; }
-  .btn.next span { display: none; }
+  .seg-group.speed .seg-btn { padding: 0 8px; font-size: 14px; }
+  .clock { margin-left: 6px; }
   .howto { grid-template-columns: 1fr; }
   .intro-title { font-size: 42px; }
   .modal h2 { font-size: 26px; }

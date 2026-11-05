@@ -536,6 +536,7 @@
           const along = (r() - 0.5) * 160, out = 22 + r() * 70;
           const x = p.x + Math.cos(p.a) * along + nx * out, y = p.y + Math.sin(p.a) * along + ny * out;
           building(ctx, x, y, 10 + r() * 14, 8 + r() * 10, p.a, r() < 0.25, true, r);
+          lights.push({ x, y, r: 26 + r() * 16, c: '#ffb84d' });
         }
         ctx.fillStyle = '#6b707c';
         ctx.beginPath();
@@ -549,6 +550,7 @@
       }
       const x = p.x + nx * 16, y = p.y + ny * 16;
       building(ctx, x, y, 22, 9, p.a, false, false, r);
+      lights.push({ x: p.x + nx * 10, y: p.y + ny * 10, r: 34, c: '#ffc46b' });
       ctx.fillStyle = 'rgba(60,64,74,0.8)';
       ctx.save();
       ctx.translate(p.x + nx * 8.5, p.y + ny * 8.5);
@@ -589,7 +591,20 @@
   let cv, ctx, mm, mctx, getState, onCarClick;
   let dpr = 1, cw = 0, ch = 0, minZ = 0.3;
   const cam = { x: WW / 2, y: WH / 2, z: 1.2, follow: true, snapped: false };
-  let anim = null, head = 0, lastT = 0;
+  let head = null, lastT = 0, plan = 0;
+  const clock = { t: 0.3, rate: 1, ff: false };
+  const hooks = {};
+  const lights = [];
+  function glow(c, x, y, r, color, a) {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    const [cr2, cg, cb] = hex(color);
+    g.addColorStop(0, `rgba(${cr2},${cg},${cb},${a})`);
+    g.addColorStop(1, `rgba(${cr2},${cg},${cb},0)`);
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+  }
   const smoke = [], floats = [], flakes = [];
   let carHits = [];
   let hoverId = null;
@@ -735,13 +750,13 @@
     c.restore();
   }
 
-  function drawHeadlight(c, it) {
+  function drawHeadlight(c, it, k) {
     c.save();
     c.translate(it.x, it.y);
     c.rotate(it.a);
     c.globalCompositeOperation = 'lighter';
     const g = c.createLinearGradient(it.len / 2, 0, it.len / 2 + 90, 0);
-    g.addColorStop(0, 'rgba(255,214,140,0.45)');
+    g.addColorStop(0, `rgba(255,214,140,${0.45 * (k == null ? 1 : k)})`);
     g.addColorStop(1, 'rgba(255,214,140,0)');
     c.fillStyle = g;
     c.beginPath();
@@ -760,19 +775,29 @@
     requestAnimationFrame(frame);
     const s = getState();
     if (!s) return;
-    let moving = false;
-    if (anim) {
-      const p = Math.min(1, (now - anim.start) / anim.dur);
-      const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      head = anim.from + (anim.to - anim.from) * e;
-      moving = p < 1;
-      if (p >= 1) {
-        const cb = anim.cb;
-        anim = null;
-        head = s.distance;
-        if (cb) cb();
+    if (head == null) head = s.distance;
+    const prevHead = head;
+    // The clock: each day lasts DAY_SEC at 1x. The train rolls toward the
+    // distance it will have covered by midnight, then the day is simulated.
+    if (ready && hooks.canRun && hooks.canRun()) {
+      const rate = clock.rate * (clock.ff ? 10 : 1);
+      const remaining = Math.max(1e-6, 1 - clock.t);
+      const step = Math.min((dt * rate) / M.DAY_SEC, remaining);
+      if (plan > head) head += (plan - head) * (step / remaining);
+      clock.t += step;
+      if (clock.t >= 1 - 1e-6) {
+        clock.t = 0;
+        clock.ff = false;
+        if (hooks.onMidnight) hooks.onMidnight();
       }
-    } else head = s.distance;
+    }
+    if (hooks.onTick) hooks.onTick(clock.t);
+    const kmMoved = Math.max(0, head - prevHead);
+    const vel = dt > 0 ? kmMoved / dt : 0; // km per real second
+    const moving = vel > 0.4;
+    const u = Math.min(clock.t, 1 - clock.t); // distance from midnight
+    const night = 1 - sstep(0.05, 0.15, u);
+    const twilight = Math.exp(-Math.pow((u - 0.165) / 0.05, 2));
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#c9d2dd';
@@ -838,14 +863,39 @@
       drawCar(ctx, layout[i], s, now);
       carHits.push({ id: layout[i].car.id, x: layout[i].x, y: layout[i].y });
     }
-    if (eng && biomeOfKm(eng.km) !== 'tunnel') drawHeadlight(ctx, eng);
+    // Night falls over the map; lamps and windows glow through it.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (night > 0.01) {
+      ctx.fillStyle = `rgba(6,14,40,${0.72 * night})`;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+    if (twilight > 0.01) {
+      ctx.fillStyle = `rgba(255,126,60,${0.14 * twilight})`;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+    ctx.setTransform(z, 0, 0, z, -sx * z, -sy * z);
+    ctx.globalCompositeOperation = 'lighter';
+    if (night > 0.02) {
+      for (const l of lights) {
+        if (l.x < sx - 40 || l.x > sx + vw + 40 || l.y < sy - 40 || l.y > sy + vh + 40) continue;
+        glow(ctx, l.x, l.y, l.r, l.c, 0.55 * night);
+      }
+      for (const it of layout) {
+        const t = FL.CAR_TYPES[it.car.type];
+        const c = t.cls ? HEAT_GLOW[s.classes[t.cls].heat] : it.car.type === 'greenhouse' ? '#9cf29a' : it.car.type === 'engine' ? null : '#cfe6ff';
+        if (c && it.car.cond > 0) glow(ctx, it.x, it.y, 18, c, (t.cls ? 0.5 : 0.3) * night);
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    if (eng && biomeOfKm(eng.km) !== 'tunnel') drawHeadlight(ctx, eng, 0.45 + 0.75 * night);
 
     // Screen space overlays
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const biome = biomeOfKm(head);
     const density = { steppe: 1, mountain: 0.6, glacier: 0.6, tunnel: 0.08 }[biome] ?? 0.4;
-    const wind = moving ? 3.5 : 0.6;
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    const wind = moving ? 1 + Math.min(4, vel / 4) : 0.6;
+    if (FL.Audio) FL.Audio.update({ vel, night, biome, px: kmMoved / kmPerPx() });
+    ctx.fillStyle = `rgba(255,255,255,${0.85 - 0.4 * night})`;
     const count = Math.floor(flakes.length * density);
     for (let i = 0; i < count; i++) {
       const f = flakes[i];
@@ -1028,6 +1078,9 @@
     getState = opts.getState;
     onCarClick = opts.onCarClick;
     M.onFollowChange = opts.onFollowChange;
+    hooks.canRun = opts.canRun;
+    hooks.onMidnight = opts.onMidnight;
+    hooks.onTick = opts.onTick;
     buildTrack();
     buildGrid();
     resize();
@@ -1040,15 +1093,29 @@
     const fonts = document.fonts && document.fonts.load ? document.fonts.load(`800 30px ${DISPLAY}`) : Promise.resolve();
     Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]).then(go, go);
   };
-  M.animateTo = function (from, to, dur, cb) {
+  M.DAY_SEC = 8;
+  M.clock = clock;
+  // Where the train should be by midnight (km). The UI updates it whenever plans change.
+  M.setPlan = (km) => {
+    plan = km;
+  };
+  M.syncHead = function (km, t) {
+    head = km;
+    plan = km;
+    if (t != null) clock.t = t;
+    clock.ff = false;
     floats.length = 0;
-    anim = { from, to, start: performance.now(), dur, cb };
     cam.follow = true;
     if (M.onFollowChange) M.onFollowChange(true);
   };
-  M.isAnimating = () => !!anim;
-  M.finishNow = function () {
-    if (anim) anim.start = -1e9;
+  M.fastForward = () => {
+    clock.ff = true;
+  };
+  M.setRate = (r) => {
+    clock.rate = r;
+  };
+  M.clearFloats = () => {
+    floats.length = 0;
   };
   M.float = function (text, color, row, delay) {
     const s = getState();

@@ -22,6 +22,7 @@
         </div>
         <div class="res-row" id="resources"></div>
         <div class="top-actions">
+          <button class="icon-btn" id="sound" data-action="sound" aria-label="Sound on or off" title="Sound (M)"></button>
           <button class="icon-btn" data-action="help" data-icon="help" aria-label="How to play" title="How to play"></button>
           <button class="icon-btn" data-action="new" data-icon="restart" aria-label="New journey" title="New journey"></button>
         </div>
@@ -55,8 +56,9 @@
       <footer class="hud-bottom">
         <nav class="dock" id="dock" aria-label="Panels"></nav>
         <div class="time-ctrl">
-          <button class="btn auto" id="auto" data-action="auto" title="Let the days roll (A)"></button>
-          <button class="btn next" id="advance" data-action="advance" title="Advance one day (Space)"></button>
+          <button class="btn auto" id="play" data-action="play" title="Pause or resume (Space)"></button>
+          <div class="seg-group speed" id="speed" role="group" aria-label="Game speed"></div>
+          <button class="btn next" id="advance" data-action="advance" title="Skip ahead to the next day (N)"></button>
         </div>
       </footer>
     </div>
@@ -68,6 +70,7 @@
     <script src="js/data.js"></script>
     <script src="js/sim.js"></script>
     <script src="js/events.js"></script>
+    <script src="js/audio.js"></script>
     <script src="js/map.js"></script>
     <script src="js/ui.js"></script>
   </body>
