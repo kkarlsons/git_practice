@@ -1,11 +1,38 @@
-/* FROSTLINE — rendering and input. */
+/* FROSTLINE — HUD, drawers, modals and input on top of the map. */
 (function () {
   const FL = globalThis.FL;
   const SAVE_KEY = 'frostline-save-v1';
   const $ = (sel, root = document) => root.querySelector(sel);
 
   let S = null;
-  const ui = { openWhy: new Set(), modal: null, carId: null, confirmDecouple: false, lastLogLen: 0 };
+  const ui = {
+    modal: null, carId: null, confirmDecouple: false, drawer: null, cls: 'tail',
+    auto: false, animating: false, autoTimer: 0, logSeen: 0, following: true,
+  };
+
+  // ---------- icons ----------
+  const ICON = {
+    food: '<path d="M12 21V9"/><path d="M12 9c-3 0-4.5-2-4.5-5 3 0 4.5 2 4.5 5Zm0 0c3 0 4.5-2 4.5-5-3 0-4.5 2-4.5 5Zm0 5c-3 0-4.5-2-4.5-5 3 0 4.5 2 4.5 5Zm0 0c3 0 4.5-2 4.5-5-3 0-4.5 2-4.5 5Z"/>',
+    water: '<path d="M12 3c3 4.5 6 8 6 11.2a6 6 0 0 1-12 0C6 11 9 7.5 12 3Z"/>',
+    power: '<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z"/>',
+    parts: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+    souls: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.6 14.1c3 .3 5.4 2.5 5.4 5.9"/>',
+    speed: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4.5-6"/>',
+    labour: '<path d="m14 3 7 7-3 3-7-7Z"/><path d="M12.5 8.5 4 17l3 3 8.5-8.5"/>',
+    engine: '<path d="M3 17V9h8V5h4v4h3l3 4v4Z"/><circle cx="7" cy="18.5" r="1.8"/><circle cx="17" cy="18.5" r="1.8"/>',
+    train: '<rect x="4" y="3.5" width="16" height="13" rx="3"/><path d="M4 10.5h16M8 21l2-4.5m6 4.5-2-4.5"/>',
+    log: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5Z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 11h6"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.6M12 16.8v.2"/>',
+    restart: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4v4h4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    play: '<path class="fill" d="M7 4.5v15L19.5 12Z"/>',
+    pause: '<path class="fill" d="M6.5 4.5h4v15h-4zm7 0h4v15h-4z"/>',
+    next: '<path class="fill" d="M5 4.5v15L15 12Z"/><path d="M18 4.5v15"/>',
+  };
+  const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
   // ---------- formatting ----------
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -15,7 +42,8 @@
     return (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(d);
   };
   const moodColor = (m) => `hsl(${Math.round((m / 100) * 130)}, 70%, 55%)`;
-  const deltaClass = (d) => (d > 0.5 ? 'pos' : d < -0.5 ? 'neg' : 'zero');
+  const dc = (d) => (d > 0.5 ? 'pos' : d < -0.5 ? 'neg' : 'zero');
+  const shortName = (c) => FL.CLASS_INFO[c].name.replace(' Class', '');
 
   // ---------- persistence ----------
   function save() {
@@ -33,240 +61,242 @@
   function render() {
     const e = FL.computeEconomy(S);
     renderTop(e);
-    renderResources(e);
-    renderRoute(e);
-    renderTrain(e);
+    renderClassHud(e);
     renderWarnings(e);
-    renderClasses(e);
-    renderLabor(e);
-    renderCommand(e);
-    renderLog();
-    renderAdvance();
+    renderRegion(e);
+    renderDock(e);
+    renderDrawer(e);
+    renderTime();
     renderModal(e);
-    setScenery(e);
   }
 
   function renderTop(e) {
-    $('#dayinfo').innerHTML = `<b>Day ${S.day}</b><span class="sep">·</span>${esc(e.segment.name)}`;
-  }
-
-  function resCard(icon, label, value, sub, delta, extra) {
-    return `<div class="res">
-      <div class="res-icon">${icon}</div>
-      <div class="res-main">
-        <div class="res-label">${label}</div>
-        <div class="res-value">${value}${delta != null ? ` <span class="delta ${deltaClass(delta)}">${sgn(delta)}/day</span>` : ''}</div>
-        <div class="res-sub">${sub || '&nbsp;'}</div>
-      </div>${extra || ''}
-    </div>`;
-  }
-  const daysLeft = (stock, d) => (d < -0.5 ? `<span class="${stock / -d < 6 ? 'neg' : ''}">~${Math.floor(stock / -d)} days left</span>` : 'stable');
-
-  function renderResources(e) {
+    $('#day').innerHTML = `Day <b>${S.day}</b>`;
     const r = S.res;
-    const pct = (r.power / FL.BATTERY_CAP) * 100;
+    const pill = (icon, label, value, delta, title, warn) =>
+      `<div class="pill${warn ? ' warn' : ''}" title="${esc(title)}">${ic(icon)}<span class="pill-main"><span class="pill-lbl">${label}</span><span class="pill-val">${value}</span></span>${delta != null ? `<span class="pill-d ${dc(delta)}">${sgn(delta)}</span>` : ''}</div>`;
+    const left = (stock, d) => (d < -0.5 ? `about ${Math.floor(stock / -d)} days left` : 'stable or growing');
     $('#resources').innerHTML = [
-      resCard('🌾', 'Food', fmt(r.food), daysLeft(r.food, e.foodDelta), e.foodDelta),
-      resCard('💧', 'Water', fmt(r.water), daysLeft(r.water, e.waterDelta), e.waterDelta),
-      resCard('⚡', 'Battery', `${fmt(r.power)}<small>/${FL.BATTERY_CAP}</small>`, `<span class="bar"><i style="width:${pct}%"></i></span>`, e.powerDelta),
-      resCard('⚙', 'Parts', fmt(r.parts), `repair costs ${FL.REPAIR_COST}`, e.partsProd),
-      resCard('👥', 'Souls', fmt(e.pop), `${e.workforce} able to work`, null),
-      resCard('🚂', 'Speed', `${Math.round(S.speed)}<small> km/day</small>`, `heading to ${Math.round(e.speedNext)}`, null),
+      pill('food', 'Food', fmt(r.food), e.foodDelta, `Food: ${left(r.food, e.foodDelta)}`, e.foodDelta < 0 && r.food / -e.foodDelta < 6),
+      pill('water', 'Water', fmt(r.water), e.waterDelta, `Water: ${left(r.water, e.waterDelta)}`, e.waterDelta < 0 && r.water / -e.waterDelta < 6),
+      pill('power', 'Battery', `${fmt(r.power)}<small>/${FL.BATTERY_CAP}</small>`, e.powerDelta, 'Stored power. The engine fills it; heating and traction drain it.', r.power < 40 && e.powerDelta < 0),
+      pill('parts', 'Parts', fmt(r.parts), e.partsProd, `Spare parts. A repair costs ${FL.REPAIR_COST}.`, false),
+      pill('souls', 'Souls', fmt(e.pop), null, `${e.workforce} of them can work`, false),
+      pill('speed', 'Speed', `${Math.round(S.speed)}<small> km/d</small>`, null, `Heading toward ${Math.round(e.speedNext)} km/day`, S.speed < 30),
     ].join('');
   }
 
-  function renderRoute(e) {
-    let acc = 0;
-    const segs = FL.ROUTE.map((g, i) => {
-      const left = (acc / FL.ROUTE_TOTAL) * 100;
-      const w = (g.len / FL.ROUTE_TOTAL) * 100;
-      acc += g.len;
-      const active = i === FL.segIndexAt(S.distance) ? ' active' : '';
-      return `<div class="seg seg-${g.tag}${active}" style="left:${left}%;width:${w}%" title="${esc(g.name)}: ${esc(g.desc)}"></div>`;
+  function renderClassHud(e) {
+    $('#class-hud').innerHTML = FL.CLASSES.map((c) => {
+      const k = S.classes[c];
+      const second = c === 'first' ? k.mood : k.unrest;
+      const danger = c === 'first' ? k.mood < 30 : k.unrest > 65;
+      const secondColor = c === 'first' ? '#e0b65a' : '#ff6b6b';
+      const tip = c === 'first' ? `Mood ${Math.round(k.mood)}. Below 12 they depose you.` : `Mood ${Math.round(k.mood)}, unrest ${Math.round(k.unrest)}. At 100 they rise up.`;
+      return `<button class="cls-chip cc-${c}${danger ? ' danger' : ''}" data-action="open-class" data-cls="${c}" title="${esc(tip)}">
+        <span class="cls-top"><span class="cls-name">${shortName(c)}</span><span class="cls-pop">${k.pop}</span></span>
+        <span class="mini"><i style="width:${k.mood}%;background:${moodColor(k.mood)}"></i></span>
+        <span class="mini thin"><i style="width:${second}%;background:${secondColor}"></i></span>
+      </button>`;
     }).join('');
-    const p = (S.distance / FL.ROUTE_TOTAL) * 100;
-    const segEnd = FL.ROUTE.slice(0, FL.segIndexAt(S.distance) + 1).reduce((a, g) => a + g.len, 0);
-    $('#route').innerHTML = `
-      <div class="route-bar">${segs}<div class="route-fill" style="width:${p}%"></div><div class="route-marker" style="left:${p}%">▶</div></div>
-      <div class="route-labels">
-        <span><b>${esc(e.segment.name)}</b> · ${esc(e.segment.desc)} <span class="muted">${fmt(segEnd - S.distance)} km to the next station</span></span>
-        <span class="muted">${fmt(S.distance)} / ${fmt(FL.ROUTE_TOTAL)} km to Halvard Terminus</span>
-      </div>`;
-  }
-
-  function carHTML(car) {
-    const t = FL.CAR_TYPES[car.type];
-    const cls = t.cls ? S.classes[t.cls] : null;
-    const glow = cls ? ['cold', 'warm', 'hot'][cls.heat] : 'work';
-    const windows = car.type === 'engine' ? '' : `<div class="windows">${'<i></i>'.repeat(car.type === 'tail' ? 3 : 4)}</div>`;
-    const mood = cls ? `<span class="mood-dot" style="background:${moodColor(cls.mood)}" title="Mood ${Math.round(cls.mood)}"></span>` : '';
-    const state = car.cond <= 0 ? ' broken' : car.cond < 35 ? ' worn' : '';
-    const sel = ui.carId === car.id ? ' selected' : '';
-    return `<button class="car car-${car.type} glow-${glow}${state}${sel}" data-action="car" data-id="${car.id}" title="${esc(t.name)}: ${Math.round(car.cond)}% condition">
-      <div class="car-body">${windows}<div class="car-label">${mood}${esc(t.short)}</div></div>
-      <div class="car-cond"><i style="width:${car.cond}%;background:${moodColor(car.cond)}"></i></div>
-      <div class="wheels"><span></span><span></span></div>
-    </button>`;
-  }
-
-  function renderTrain() {
-    // Engine leads on the right; the tail trails on the left.
-    $('#train').innerHTML = [...S.cars].reverse().map(carHTML).join('<div class="coupler"></div>');
-    if (!ui.trainScrolled) {
-      const sc = $('#train-scroll');
-      sc.scrollLeft = sc.scrollWidth;
-      ui.trainScrolled = true;
-    }
   }
 
   function renderWarnings(e) {
     const w = [];
     const C = S.classes;
-    if (S.stalledDays > 0) w.push(['bad', `STALLED ${S.stalledDays}/3: get the train moving!`]);
+    if (S.stalledDays > 0) w.push(['bad', `Stalled ${S.stalledDays}/3`]);
     const eng = S.cars.find((c) => c.type === 'engine');
-    if (eng && eng.cond < 40) w.push(['bad', `Engine at ${Math.round(eng.cond)}%`]);
-    if (e.lifeMet < 1) w.push(['bad', 'Life support underpowered']);
-    if (e.speedTarget < 30) w.push(['warn', 'Not enough power to move at speed']);
-    if (e.foodDelta < 0 && S.res.food / -e.foodDelta < 6) w.push(['warn', 'Food running out']);
-    if (e.waterDelta < 0 && S.res.water / -e.waterDelta < 6) w.push(['warn', 'Water running out']);
-    if (C.first.mood < 30) w.push(['bad', 'First Class plotting a coup']);
-    for (const c of ['tail', 'third', 'second']) if (C[c].unrest > 65) w.push(['bad', `${FL.CLASS_INFO[c].name} close to uprising`]);
-    for (const c of FL.CLASSES) {
-      const cap = FL.housingCap(S, c);
-      if (C[c].pop > cap * 1.1) w.push(['warn', `${FL.CLASS_INFO[c].name} overcrowded`]);
-    }
-    $('#warnings').innerHTML = w.map(([k, t]) => `<span class="chip ${k}">${esc(t)}</span>`).join('');
+    if (eng && eng.cond < 40) w.push(['bad', `Engine ${Math.round(eng.cond)}%`]);
+    if (e.lifeMet < 1) w.push(['bad', 'Life support short of power']);
+    else if (e.speedTarget < 30) w.push(['warn', 'Too little power to move']);
+    if (C.first.mood < 30) w.push(['bad', 'First Class plotting']);
+    for (const c of ['tail', 'third', 'second']) if (C[c].unrest > 75) w.push(['bad', `${shortName(c)} about to rise`]);
+    $('#warnings').innerHTML = w.slice(0, 4).map(([k, t]) => `<span class="chip ${k}">${esc(t)}</span>`).join('');
   }
 
-  function segButtons(action, cls, options, current, extra) {
+  function renderRegion(e) {
+    const si = FL.segIndexAt(S.distance);
+    let start = 0;
+    for (let i = 0; i < si; i++) start += FL.ROUTE[i].len;
+    const g = FL.ROUTE[si];
+    const pct = ((S.distance - start) / g.len) * 100;
+    $('#region').innerHTML = `
+      <div class="region-name">${esc(g.name)}</div>
+      <div class="region-desc">${esc(g.desc)}</div>
+      <div class="region-bar"><i style="width:${pct}%"></i></div>
+      <div class="region-foot"><span>${fmt(start + g.len - S.distance)} km to station</span><span>${fmt(S.distance)} / ${fmt(FL.ROUTE_TOTAL)} km</span></div>`;
+    $('#follow-btn').classList.toggle('on', ui.following);
+  }
+
+  const TABS = [
+    { id: 'passengers', label: 'Passengers', icon: 'souls' },
+    { id: 'labour', label: 'Labour', icon: 'labour' },
+    { id: 'engine', label: 'Engine', icon: 'engine' },
+    { id: 'train', label: 'Train', icon: 'train' },
+    { id: 'log', label: 'Log', icon: 'log' },
+  ];
+  function badgeFor(id, e) {
+    const C = S.classes;
+    if (id === 'passengers') return ['tail', 'third', 'second'].some((c) => C[c].unrest > 65) || C.first.mood < 30 ? ['bad', '!'] : null;
+    if (id === 'labour') return e.idle > 0 ? ['info', e.idle] : null;
+    if (id === 'engine') return e.lifeMet < 1 || e.speedTarget < 30 ? ['bad', '!'] : null;
+    if (id === 'train') {
+      const n = S.cars.filter((c) => c.cond < 40).length;
+      return n ? ['warn', n] : null;
+    }
+    if (id === 'log') {
+      const n = S.log.length - ui.logSeen;
+      return n > 0 ? ['info', Math.min(n, 99)] : null;
+    }
+    return null;
+  }
+  function renderDock(e) {
+    $('#dock').innerHTML = TABS.map((t) => {
+      const b = badgeFor(t.id, e);
+      return `<button class="dock-btn${ui.drawer === t.id ? ' on' : ''}" data-action="tab" data-tab="${t.id}" aria-pressed="${ui.drawer === t.id}">
+        ${ic(t.icon)}<span>${t.label}</span>${b ? `<em class="badge ${b[0]}">${b[1]}</em>` : ''}</button>`;
+    }).join('');
+  }
+
+  function renderTime() {
+    const b = $('#advance');
+    const blocked = !!(S.over || S.pendingEvent || ui.animating);
+    b.disabled = blocked;
+    b.innerHTML = S.over ? 'Journey over' : S.pendingEvent && !ui.animating ? 'Decide first' : `${ic('next')}<span>Next day</span>`;
+    const a = $('#auto');
+    a.innerHTML = ui.auto ? `${ic('pause')}<span>Pause</span>` : `${ic('play')}<span>Auto</span>`;
+    a.classList.toggle('on', ui.auto);
+    a.disabled = !!S.over;
+  }
+
+  // ---------- drawers ----------
+  function seg(action, cls, options, current, tip) {
     return `<div class="seg-group">${options
-      .map((o, i) => `<button class="seg-btn${i === current ? ' on' : ''}" data-action="${action}" data-cls="${cls}" data-v="${i}"${extra ? ` title="${esc(extra(i))}"` : ''}>${esc(o.name)}</button>`)
+      .map((o, i) => `<button class="seg-btn${i === current ? ' on' : ''}" data-action="${action}" data-cls="${cls}" data-v="${i}"${tip ? ` title="${esc(tip(i))}"` : ''}>${esc(o.name)}</button>`)
       .join('')}</div>`;
   }
-
   function meter(label, value, color, right) {
     return `<div class="meter"><div class="meter-top"><span>${label}</span><span>${right}</span></div><div class="meter-bar"><i style="width:${FL.clamp(value, 0, 100)}%;background:${color}"></i></div></div>`;
   }
 
-  function renderClasses(e) {
-    const C = S.classes;
-    $('#classes').innerHTML = FL.CLASSES.map((c) => {
-      const k = C[c];
-      const info = FL.CLASS_INFO[c];
-      const cap = FL.housingCap(S, c);
-      const tgt = e.moodTarget[c];
-      const arrow = tgt > k.mood + 1 ? '▲' : tgt < k.mood - 1 ? '▼' : '■';
-      const moodRight = `${Math.round(k.mood)} <span class="muted">${arrow} ${Math.round(tgt)}</span>`;
-      const unrest =
-        c === 'first'
-          ? meter('Loyalty to you', k.mood, moodColor(k.mood), k.mood < 30 ? '<span class="neg">coup risk</span>' : `guards at ${Math.round(e.loyalty * 100)}%`)
-          : meter('Unrest', k.unrest, `hsl(${Math.round(40 - k.unrest * 0.4)},85%,55%)`, `${Math.round(k.unrest)} <span class="${e.unrestDelta[c] > 0 ? 'neg' : 'pos'}">${sgn(e.unrestDelta[c], 1)}</span>`);
-      const why = e.mood[c].map(([l, v]) => `<li><span>${esc(l)}</span><b class="${v >= 0 ? 'pos' : 'neg'}">${sgn(v)}</b></li>`).join('');
-      const food = Math.round(e.foodNeedBy[c]);
-      return `<div class="class-card cc-${c}">
-        <div class="cc-head"><h3>${info.name}</h3><span class="muted">${k.pop} people · ${Math.round(cap)} berths</span></div>
-        <p class="cc-blurb">${esc(info.blurb)}</p>
-        ${meter('Mood', k.mood, moodColor(k.mood), moodRight)}
-        ${unrest}
-        <div class="cc-row"><span class="cc-lbl">Rations <span class="muted">(${food} food)</span></span>${segButtons('ration', c, FL.RATIONS, k.ration)}</div>
-        <div class="cc-row"><span class="cc-lbl">Heat</span>${segButtons('heat', c, FL.HEAT, k.heat, (i) => FL.HEAT[i].cost + ' power per car')}</div>
-        <details data-why="${c}"${ui.openWhy.has(c) ? ' open' : ''}><summary>Why this mood?</summary><ul class="why">${why}<li class="why-total"><span>Mood is drifting toward</span><b>${Math.round(tgt)}</b></li></ul></details>
+  function passengersHTML(e) {
+    const tabs = FL.CLASSES.map((c) => `<button class="ctab cc-${c}${ui.cls === c ? ' on' : ''}" data-action="pick-class" data-cls="${c}"><i style="background:${moodColor(S.classes[c].mood)}"></i>${shortName(c)}</button>`).join('');
+    const c = ui.cls;
+    const k = S.classes[c];
+    const info = FL.CLASS_INFO[c];
+    const tgt = e.moodTarget[c];
+    const arrow = tgt > k.mood + 1 ? '▲' : tgt < k.mood - 1 ? '▼' : '■';
+    const second =
+      c === 'first'
+        ? meter('Loyalty', k.mood, moodColor(k.mood), k.mood < 30 ? '<span class="neg">coup risk</span>' : `guards at ${Math.round(e.loyalty * 100)}%`)
+        : meter('Unrest', k.unrest, `hsl(${Math.round(40 - k.unrest * 0.4)},85%,55%)`, `${Math.round(k.unrest)} <span class="${e.unrestDelta[c] > 0 ? 'neg' : 'pos'}">${sgn(e.unrestDelta[c], 1)}/day</span>`);
+    const why = e.mood[c].map(([l, v]) => `<li><span>${esc(l)}</span><b class="${v >= 0 ? 'pos' : 'neg'}">${sgn(v)}</b></li>`).join('');
+    return `<div class="ctabs">${tabs}</div>
+      <div class="cdetail cc-${c}">
+        <div class="cd-head"><h3>${info.name}</h3><span class="muted">${k.pop} people · ${Math.round(FL.housingCap(S, c))} berths</span></div>
+        <p class="muted small">${esc(info.blurb)}</p>
+        ${meter('Mood', k.mood, moodColor(k.mood), `${Math.round(k.mood)} <span class="muted">${arrow} ${Math.round(tgt)}</span>`)}
+        ${second}
+        <div class="row"><span class="lbl">Rations <span class="muted">${Math.round(e.foodNeedBy[c])} food</span></span>${seg('ration', c, FL.RATIONS, k.ration)}</div>
+        <div class="row"><span class="lbl">Heat</span>${seg('heat', c, FL.HEAT, k.heat, (i) => FL.HEAT[i].cost + ' power per car')}</div>
+        <h4>What drives their mood</h4>
+        <ul class="why">${why}<li class="why-total"><span>Mood drifts toward</span><b>${Math.round(tgt)}</b></li></ul>
       </div>`;
-    }).join('');
   }
 
-  function renderLabor(e) {
+  function labourHTML(e) {
     const out = {
       greenhouse: `${fmt(e.foodProd)} food`,
       water: `${fmt(e.waterProd)} water`,
       engine: `${Math.round(e.crewF * 100)}% output`,
       workshop: `${e.partsProd.toFixed(1)} parts`,
-      security: `−${e.suppression.toFixed(1)} unrest/day`,
+      security: `−${e.suppression.toFixed(1)} unrest`,
     };
-    const rows = FL.JOB_ORDER.map((j) => {
-      const cap = e.jobCap[j];
-      const v = S.jobs[j];
-      return `<div class="job">
-        <div class="job-info"><div class="job-name">${FL.JOBS[j].name} <span class="muted">→ ${out[j]}</span></div><div class="job-desc">${esc(FL.JOBS[j].desc)}</div></div>
+    const rows = FL.JOB_ORDER.map((j) => `<div class="job">
+        <div class="job-info"><div class="job-name">${FL.JOBS[j].name} <span class="out">${out[j]}</span></div><div class="muted small">${esc(FL.JOBS[j].desc)}</div></div>
         <div class="stepper">
-          <button class="step" data-action="job" data-job="${j}" data-d="-1" aria-label="Fewer ${FL.JOBS[j].name} workers">−</button>
-          <span class="step-v">${v}<small>/${cap}</small></span>
-          <button class="step" data-action="job" data-job="${j}" data-d="1" aria-label="More ${FL.JOBS[j].name} workers">+</button>
-        </div>
-      </div>`;
-    }).join('');
+          <button class="step" data-action="job" data-job="${j}" data-d="-1" aria-label="Fewer ${FL.JOBS[j].name} workers">${ic('minus')}</button>
+          <span class="step-v">${S.jobs[j]}<small>/${e.jobCap[j]}</small></span>
+          <button class="step" data-action="job" data-job="${j}" data-d="1" aria-label="More ${FL.JOBS[j].name} workers">${ic('plus')}</button>
+        </div></div>`).join('');
     const pct = Math.round(e.intensity * 100);
-    $('#labor').innerHTML = `
-      <div class="labor-sum">
-        <div><b>${e.totalAssigned}</b> of ${e.workforce} workers assigned · <b>${e.idle}</b> resting</div>
-        <div class="muted">Shift load ${pct}%: ${e.intensity > 0.9 ? '<span class="neg">overworked (above 90%)</span>' : e.intensity < 0.75 ? '<span class="pos">rest shifts</span>' : 'steady'}. Output ×${e.prodF.toFixed(2)} from morale.</div>
-      </div>
-      ${rows}
-      <p class="tip">Shift+click to move 5 at a time. Workers come from the Tail and Third Class.</p>`;
+    return `<div class="summary">
+        <div><b>${e.totalAssigned}</b> of ${e.workforce} workers on shift, <b>${e.idle}</b> resting</div>
+        ${meter('Shift load', pct, e.intensity > 0.9 ? '#ff6b6b' : e.intensity < 0.75 ? '#79d98f' : '#ffc857', e.intensity > 0.9 ? '<span class="neg">overworked</span>' : e.intensity < 0.75 ? '<span class="pos">rest shifts</span>' : 'steady')}
+        <div class="muted small">Morale multiplies all output: ×${e.prodF.toFixed(2)}. Shift+click moves 5.</div>
+      </div>${rows}`;
   }
 
-  function renderCommand(e) {
+  function engineHTML(e) {
     const prow = (l, v, cls) => `<div class="prow ${cls || ''}"><span>${l}</span><b>${v}</b></div>`;
-    const lifeShort = e.lifeMet < 1 ? ` <span class="neg">(${Math.round(e.lifeMet * 100)}%)</span>` : '';
+    return `<div class="row"><span class="lbl">Throttle</span>${seg('throttle', '', FL.THROTTLE, S.throttle)}</div>
+      <p class="muted small">Faster means fewer days on the line, but more traction power and engine wear.</p>
+      <div class="row"><span class="lbl">Security</span>${seg('security', '', FL.SECURITY, S.security)}</div>
+      <p class="muted small">Crackdowns suppress unrest twice as hard and make the lower classes miserable.</p>
+      <h4>Power budget today</h4>
+      ${prow('Engine output', fmt(e.output))}
+      ${prow(`Heating (cold ×${(e.segment.heat * e.coldF).toFixed(2)})`, '−' + fmt(e.heating))}
+      ${prow('Lamps and pumps', '−' + fmt(e.lamps + e.pumps))}
+      ${prow(`Traction (terrain ×${e.segment.motive})`, '−' + fmt(e.motiveMet) + (e.motiveMet < e.motiveDemand - 1 ? ` <span class="neg">of ${fmt(e.motiveDemand)}</span>` : ''))}
+      ${prow('Into the battery', sgn(e.powerDelta), dc(e.powerDelta))}
+      ${e.lifeMet < 1 ? `<p class="neg small">Life support only at ${Math.round(e.lifeMet * 100)}%. People are freezing.</p>` : ''}
+      <p class="muted small">Train mass ${fmt(e.mass)} t. Heating and life support take power first; traction gets the rest.</p>`;
+  }
+
+  function trainHTML(e) {
+    const cars = S.cars.map((car) => {
+      const t = FL.CAR_TYPES[car.type];
+      const can = car.cond < 100 && S.res.parts >= FL.REPAIR_COST;
+      return `<div class="car-row">
+        <span class="swatch" style="background:${FL.Map.CAR_COLORS[car.type]}"></span>
+        <button class="car-link" data-action="car" data-id="${car.id}">${esc(t.short)}</button>
+        <span class="cond"><i style="width:${car.cond}%;background:${moodColor(car.cond)}"></i></span>
+        <span class="cond-v${car.cond <= 0 ? ' neg' : ''}">${car.cond <= 0 ? 'broken' : Math.round(car.cond) + '%'}</span>
+        <button class="mini-btn" data-action="repair-id" data-id="${car.id}"${can ? '' : ' disabled'}>Repair</button>
+      </div>`;
+    }).join('');
     const build = FL.BUILDABLE.map((type) => {
       const t = FL.CAR_TYPES[type];
       const why = FL.canBuild(S, type);
-      return `<button class="build" data-action="build" data-type="${type}"${why ? ' disabled' : ''} title="${esc(why || t.desc)}"><span>${esc(t.short)}</span><small>${t.cost}⚙</small></button>`;
+      return `<button class="build" data-action="build" data-type="${type}"${why ? ' disabled' : ''} title="${esc(why || t.desc)}"><span>${esc(t.short)}</span><small>${t.cost}</small></button>`;
     }).join('');
-    $('#command').innerHTML = `
-      <div class="cmd-block">
-        <div class="cc-row"><span class="cc-lbl">Throttle</span>${segButtons('throttle', '', FL.THROTTLE, S.throttle)}</div>
-        <div class="cc-row"><span class="cc-lbl">Security</span>${segButtons('security', '', FL.SECURITY, S.security)}</div>
-      </div>
-      <div class="cmd-block power">
-        <h4>Power budget</h4>
-        ${prow('Engine output', fmt(e.output))}
-        ${prow(`Heating ×${(e.segment.heat * e.coldF).toFixed(2)} cold`, '−' + fmt(e.heating))}
-        ${prow('Lamps &amp; pumps', '−' + fmt(e.lamps + e.pumps))}
-        ${prow('Traction (' + FL.THROTTLE[S.throttle].name + ')', '−' + fmt(e.motiveMet) + (e.motiveMet < e.motiveDemand - 1 ? ` <span class="neg">of ${fmt(e.motiveDemand)}</span>` : ''))}
-        ${prow('To battery', sgn(e.powerDelta), deltaClass(e.powerDelta))}
-        <div class="muted small">Train mass ${fmt(e.mass)} t · terrain ×${e.segment.motive}${lifeShort}</div>
-      </div>
-      <div class="cmd-block">
-        <label class="check"><input type="checkbox" data-action="auto" ${S.autoRepair ? 'checked' : ''}/> Auto-maintain (keep cars above 55%, engine above 70%)</label>
-      </div>
-      <div class="cmd-block">
-        <h4>Workshop: build a car <span class="muted">(${S.cars.length}/${FL.MAX_CARS})</span></h4>
-        <div class="build-grid">${build}</div>
-        <p class="tip">Click any car on the train to repair or decouple it.</p>
-      </div>`;
+    return `<label class="check"><input type="checkbox" id="auto-repair" data-action="autorepair" ${S.autoRepair ? 'checked' : ''}/> Auto-maintain: keep cars above 55% and the engine above 70%</label>
+      <h4>Cars, engine first <span class="muted">${S.cars.length}/${FL.MAX_CARS}</span></h4>
+      <div class="car-list">${cars}</div>
+      <h4>Build a car <span class="muted">cost in parts, you have ${fmt(S.res.parts)}</span></h4>
+      <div class="build-grid">${build}</div>
+      <p class="muted small">Click a car here or on the map to inspect or decouple it.</p>`;
   }
 
-  function renderLog() {
-    const el = $('#log');
-    const items = S.log.slice(-60).reverse();
-    el.innerHTML = items.map((l) => `<div class="log-item ${l.kind}${l.day >= S.day - 1 ? ' fresh' : ''}"><span class="log-day">D${l.day}</span>${esc(l.text)}</div>`).join('');
+  function logHTML() {
+    return `<div class="log">${S.log.slice(-80).reverse().map((l) => `<div class="log-item ${l.kind}"><span class="log-day">D${l.day}</span>${esc(l.text)}</div>`).join('')}</div>`;
   }
 
-  function renderAdvance() {
-    const b = $('#advance');
-    b.disabled = !!(S.over || S.pendingEvent);
-    b.textContent = S.over ? 'Journey over' : S.pendingEvent ? 'Decision required' : `Advance to Day ${S.day + 1} ▶`;
+  function renderDrawer(e) {
+    const d = $('#drawer');
+    $('#game').classList.toggle('drawer-open', !!ui.drawer);
+    if (!ui.drawer) {
+      d.hidden = true;
+      return;
+    }
+    d.hidden = false;
+    const tab = TABS.find((t) => t.id === ui.drawer);
+    $('#drawer-title').innerHTML = `${ic(tab.icon)}${tab.label}`;
+    const body = $('#drawer-body');
+    const html = { passengers: passengersHTML, labour: labourHTML, engine: engineHTML, train: trainHTML, log: logHTML }[ui.drawer](e);
+    body.innerHTML = html;
+    if (ui.drawer === 'log') ui.logSeen = S.log.length;
   }
 
   // ---------- modals ----------
-  function openModal(kind) {
-    ui.modal = kind;
-    ui.confirmDecouple = false;
-    render();
-  }
-  function closeModal() {
-    ui.modal = null;
-    ui.carId = null;
-    render();
-  }
-
   function renderModal(e) {
     const wrap = $('#modal');
     const body = $('#modal-body');
     let kind = ui.modal;
-    if (S.over) kind = 'over';
-    else if (S.pendingEvent) kind = 'event';
+    if (!ui.animating) {
+      if (S.over) kind = 'over';
+      else if (S.pendingEvent) kind = 'event';
+    } else if (kind !== 'intro') kind = null;
     if (!kind) {
       wrap.hidden = true;
       body.className = 'modal';
@@ -275,24 +305,19 @@
     }
     wrap.hidden = false;
     body.className = 'modal modal-' + kind;
-    if (kind === 'event') body.innerHTML = eventHTML();
-    else if (kind === 'over') body.innerHTML = overHTML();
-    else if (kind === 'intro') body.innerHTML = introHTML();
-    else if (kind === 'car') body.innerHTML = carModalHTML(e);
-    else if (kind === 'confirm-new') body.innerHTML = confirmNewHTML();
+    body.innerHTML = { event: eventHTML, over: overHTML, intro: introHTML, car: () => carHTML(e), 'confirm-new': confirmNewHTML }[kind]();
   }
 
   function eventHTML() {
     const ev = FL.getEvent(S);
     if (!ev) return '';
-    const opts = ev.options
-      .map((o, i) => {
-        const ok = !o.req || o.req(S, S.pendingEvent);
-        return `<button class="opt ${o.kind || ''}" data-action="choose" data-i="${i}"${ok ? '' : ' disabled'}>
+    const crisis = S.pendingEvent.id === 'uprising';
+    const opts = ev.options.map((o, i) => {
+      const ok = !o.req || o.req(S, S.pendingEvent);
+      return `<button class="opt ${o.kind || ''}" data-action="choose" data-i="${i}"${ok ? '' : ' disabled'}>
           <span class="opt-key">${i + 1}</span><span class="opt-text"><b>${esc(o.label)}</b><small>${esc(ok ? o.hint || '' : 'Not enough resources')}</small></span></button>`;
-      })
-      .join('');
-    return `<div class="modal-kicker">Day ${S.day} · ${S.pendingEvent.id === 'uprising' ? 'Crisis' : 'Event'}</div>
+    }).join('');
+    return `<div class="ev-band ${crisis ? 'crisis' : ''}"><span>${crisis ? 'Crisis' : 'Event'}</span><span>Day ${S.day} · ${esc(FL.currentSegment(S).name)}</span></div>
       <h2>${esc(ev.title)}</h2><p>${esc(ev.text)}</p><div class="opts">${opts}</div>`;
   }
 
@@ -300,42 +325,42 @@
     const o = S.over;
     const pop = FL.totalPop(S);
     const rating = !o.win ? '' : pop >= 250 ? 'Legendary Conductor' : pop >= 200 ? 'Steady Hand' : pop >= 150 ? 'Iron Will' : 'Pyrrhic Victory';
-    return `<div class="modal-kicker">${o.win ? 'Victory' : 'The end of the line'}</div>
+    return `<div class="ev-band ${o.win ? 'win' : 'crisis'}"><span>${o.win ? 'Victory' : 'The end of the line'}</span><span>Day ${S.day}</span></div>
       <h2>${esc(o.title)}</h2><p>${esc(o.text)}</p>
       ${rating ? `<p class="rating">${rating}</p>` : ''}
       <div class="stats">
         <div><b>${S.day}</b><span>days</span></div>
-        <div><b>${fmt(S.distance)}</b><span>km travelled</span></div>
+        <div><b>${fmt(S.distance)}</b><span>km</span></div>
         <div><b>${pop}</b><span>survivors</span></div>
         <div><b>${S.deaths}</b><span>deaths</span></div>
         <div><b>${S.births}</b><span>births</span></div>
         <div><b>${S.uprisings}</b><span>uprisings</span></div>
       </div>
       <p class="score">Score <b>${fmt(o.score)}</b></p>
-      <div class="modal-actions"><button class="btn primary" data-action="new">Ride again</button></div>`;
+      <div class="modal-actions"><button class="btn primary" data-action="new-yes">Ride again</button></div>`;
   }
 
   function introHTML() {
-    const hasSave = !!loadSave() && S && S.day > 1 && !S.over;
-    return `<div class="modal-kicker">The seventeenth year of the Long Winter</div>
-      <h2>FROSTLINE</h2>
-      <p>The world froze. The only warm place left is a train that can never stop moving. The <b>Frostline</b> circles the dead planet on a single track, carrying 255 survivors packed into cars by class: the <b>Tail</b> at the back, the workers of <b>Third</b>, the clerks of <b>Second</b>, and the financiers of <b>First</b> up front, behind the Engine.</p>
-      <p>The last Conductor is dead. You hold the controls now. Bring the train <b>6,000 km</b> around the circuit to Halvard Terminus.</p>
-      <h3>Keep the train in balance</h3>
-      <ul class="howto">
-        <li><b>Rations and heat</b> for each class set their mood. Inequality breeds resentment, but First Class expects luxury.</li>
-        <li>Low mood raises <b>unrest</b>. At 100 you face an uprising, and the third uprising is a revolution.</li>
-        <li>If <b>First Class</b> loses faith in you (loyalty 12 or below), you are deposed. The guards are loyal to them.</li>
-        <li><b>Labour:</b> assign workers to grow food, melt water, crew the engine, make parts and stand guard. Overwork hurts mood.</li>
-        <li><b>Power</b> from the Engine runs heat and life support first, then traction. Mountains need far more traction. If the train <b>stalls for 3 days</b>, it freezes for good.</li>
-        <li>Cars wear down. Spend <b>parts</b> to repair them, build new cars, or decouple dead weight.</li>
-      </ul>
+    const resume = S && S.day > 1 && !S.over;
+    return `<div class="intro-title">FROSTLINE</div>
+      <div class="intro-sub">Seventeenth year of the Long Winter</div>
+      <p>The world froze. The last warm place is a train that can never stop. It circles the dead planet on one loop of track, with 255 survivors packed in by class: the <b class="t-tail">Tail</b>, the workers of <b class="t-third">Third</b>, the clerks of <b class="t-second">Second</b> and the financiers of <b class="t-first">First</b>.</p>
+      <p>You are the new Conductor. Bring the train <b>6,000 km</b> around the loop to Halvard Terminus.</p>
+      <div class="howto">
+        <div><b>Next day</b> moves the train. Turn on <b>Auto</b> to let the days roll; it stops for every decision.</div>
+        <div><b>Passengers:</b> rations and heat set each class's mood. Low mood breeds unrest. The third uprising is a revolution.</div>
+        <div><b>First Class</b> commands the guards. Lose their loyalty and you are deposed.</div>
+        <div><b>Labour</b> grows food, melts water, crews the engine and makes parts.</div>
+        <div><b>Engine:</b> mountains drain power. If the train stalls for 3 days, it freezes for good.</div>
+        <div><b>Map:</b> drag to pan, scroll or pinch to zoom, click a car to inspect it.</div>
+      </div>
       <div class="modal-actions">
-        ${hasSave ? '<button class="btn primary" data-action="close">Continue journey</button><button class="btn" data-action="new">New journey</button>' : '<button class="btn primary" data-action="close">Take the controls</button>'}
+        <button class="btn primary" data-action="close">${resume ? `Continue from day ${S.day}` : 'Take the controls'}</button>
+        ${resume ? '<button class="btn ghost" data-action="new-yes">Start a new journey</button>' : ''}
       </div>`;
   }
 
-  function carModalHTML(e) {
+  function carHTML() {
     const car = S.cars.find((c) => c.id === ui.carId);
     if (!car) return '';
     const t = FL.CAR_TYPES[car.type];
@@ -344,68 +369,138 @@
       const k = S.classes[t.cls];
       lines.push(`Houses <b>${t.cap}</b> of ${FL.CLASS_INFO[t.cls].name} (${k.pop} aboard, ${Math.round(FL.housingCap(S, t.cls))} berths in total). Heat: ${FL.HEAT[k.heat].name}.`);
     }
-    if (t.job) lines.push(`Workplace for up to <b>${t.jobCap}</b> ${FL.JOBS[t.job].name.toLowerCase()} workers (${S.jobs[t.job]} assigned across the train).`);
+    if (t.job) lines.push(`Room for <b>${t.jobCap}</b> ${FL.JOBS[t.job].name.toLowerCase()} workers (${S.jobs[t.job]} assigned on the train).`);
     if (t.food) lines.push(`Produces up to <b>${t.food}</b> food a day.`);
     if (t.heat) lines.push(`Needs ${t.heat} power a day for heating.`);
-    lines.push(`Weight: ${t.weight} t. Efficiency at this condition: ${Math.round(FL.carFactor(car.cond) * 100)}%.`);
+    lines.push(`Weighs ${t.weight} t. Working at ${Math.round(FL.carFactor(car.cond) * 100)}% efficiency.`);
     const canRepair = car.cond < 100 && S.res.parts >= FL.REPAIR_COST;
-    const decouple =
-      car.type === 'engine'
-        ? ''
-        : ui.confirmDecouple
-          ? `<button class="btn danger" data-action="decouple-yes">Yes, cut it loose</button>`
-          : `<button class="btn" data-action="decouple">Decouple…</button>`;
-    return `<div class="modal-kicker">Car #${car.id}</div>
-      <h2>${esc(t.name)}</h2><p>${esc(t.desc)}</p>
+    const decouple = car.type === 'engine' ? '' : ui.confirmDecouple ? '<button class="btn danger" data-action="decouple-yes">Yes, cut it loose</button>' : '<button class="btn ghost" data-action="decouple">Decouple</button>';
+    return `<div class="ev-band"><span>Car #${car.id}</span><span>${Math.round(car.cond)}% condition</span></div>
+      <h2><span class="swatch big" style="background:${FL.Map.CAR_COLORS[car.type]}"></span>${esc(t.name)}</h2><p>${esc(t.desc)}</p>
       ${meter('Condition', car.cond, moodColor(car.cond), Math.round(car.cond) + '%')}
-      <ul class="car-facts">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
-      ${ui.confirmDecouple ? `<p class="neg">Decoupling is permanent. ${t.cls ? 'Residents squeeze into the remaining cars and will resent it.' : 'You lose everything this car provides.'} You salvage 15 parts.</p>` : ''}
+      <ul class="facts">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+      ${ui.confirmDecouple ? `<p class="neg">Decoupling is permanent. ${t.cls ? 'Its residents squeeze into the other cars and resent it.' : 'You lose everything this car provides.'} You salvage 15 parts.</p>` : ''}
       <div class="modal-actions">
-        <button class="btn primary" data-action="repair"${canRepair ? '' : ' disabled'}>Repair +${car.type === 'engine' ? 15 : 25}% (${FL.REPAIR_COST}⚙)</button>
+        <button class="btn primary" data-action="repair"${canRepair ? '' : ' disabled'}>Repair +${car.type === 'engine' ? 15 : 25}% · ${FL.REPAIR_COST} parts</button>
         ${decouple}
         <button class="btn ghost" data-action="close">Close</button>
       </div>`;
   }
 
-  // ---------- scenery ----------
-  function setScenery(e) {
-    const view = $('#train-view');
-    view.dataset.terrain = e.segment.tag;
-    const sp = Math.max(0, S.speed);
-    view.style.setProperty('--far-dur', sp < 4 ? '0s' : `${(3000 / sp).toFixed(1)}s`);
-    view.style.setProperty('--near-dur', sp < 4 ? '0s' : `${(900 / sp).toFixed(1)}s`);
-    view.classList.toggle('stopped', sp < 4 || !!S.over);
-    snow.wind = sp / 110;
-  }
-
   function confirmNewHTML() {
-    return `<div class="modal-kicker">Day ${S.day} · ${fmt(S.distance)} km travelled</div>
+    return `<div class="ev-band crisis"><span>New journey</span><span>Day ${S.day}</span></div>
       <h2>Abandon this journey?</h2>
-      <p>Your current train and everyone on it will be lost, and a new journey starts from day 1.</p>
+      <p>Your train and everyone on it will be lost, and a new journey starts from day 1.</p>
       <div class="modal-actions">
         <button class="btn danger" data-action="new-yes">Abandon and start over</button>
         <button class="btn ghost" data-action="close">Keep playing</button>
       </div>`;
   }
 
-  function startNew() {
-    S = FL.newGame();
-    ui.modal = null;
-    ui.trainScrolled = false;
+  // ---------- day flow ----------
+  function snapshot() {
+    return { food: S.res.food, water: S.res.water, parts: S.res.parts, deaths: S.deaths, births: S.births, log: S.log.length };
+  }
+
+  function advance() {
+    clearTimeout(ui.autoTimer);
+    if (ui.animating || S.over || S.pendingEvent || ui.modal) return;
+    const before = snapshot();
+    const from = S.distance;
+    FL.step(S);
     save();
+    ui.animating = true;
+    renderTime();
+    const dur = FL.clamp((S.distance - from) * 13, 600, 1500);
+    FL.Map.animateTo(from, S.distance, dur, () => {
+      ui.animating = false;
+      dayFeedback(before);
+      render();
+      scheduleAuto();
+    });
+  }
+
+  function dayFeedback(b) {
+    const f = [];
+    const dead = S.deaths - b.deaths, born = S.births - b.births;
+    if (dead > 0) f.push([`−${dead} ${dead === 1 ? 'soul' : 'souls'}`, '#ff8a80']);
+    if (born > 0) f.push([`+${born} born`, '#9be7a9']);
+    const d = (k, name, pos, neg) => {
+      const v = Math.round(S.res[k] - b[k]);
+      if (Math.abs(v) >= 1) f.push([`${v > 0 ? '+' : '−'}${Math.abs(v)} ${name}`, v > 0 ? pos : neg]);
+    };
+    d('food', 'food', '#ffd28a', '#ffb3a7');
+    d('water', 'water', '#a8dcff', '#ffb3a7');
+    d('parts', 'parts', '#e7d3b5', '#ffb3a7');
+    f.slice(0, 5).forEach(([t, c], i) => FL.Map.float(t, c, i));
+    const fresh = S.log.slice(b.log).filter((l) => !/^Day \d+:/.test(l.text));
+    for (const l of fresh.slice(-3)) toast(l.text, l.kind);
+  }
+
+  function toast(text, kind) {
+    const box = $('#toasts');
+    const el = document.createElement('div');
+    el.className = 'toast ' + (kind || 'info');
+    el.textContent = text;
+    box.prepend(el);
+    while (box.children.length > 4) box.lastChild.remove();
+    setTimeout(() => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 500);
+    }, 6500);
+  }
+
+  function scheduleAuto() {
+    clearTimeout(ui.autoTimer);
+    if (ui.auto && !S.over && !S.pendingEvent && !ui.modal && !ui.animating) ui.autoTimer = setTimeout(advance, 650);
   }
 
   // ---------- input ----------
+  function openModal(kind) {
+    ui.modal = kind;
+    ui.confirmDecouple = false;
+    clearTimeout(ui.autoTimer);
+    render();
+  }
+  function closeModal() {
+    ui.modal = null;
+    ui.carId = null;
+    FL.Map.selectedId = null;
+    render();
+    scheduleAuto();
+  }
+  function startNew() {
+    S = FL.newGame();
+    ui.modal = null;
+    ui.logSeen = 0;
+    ui.drawer = null;
+    FL.Map.follow();
+    save();
+  }
+
   function act(action, el, ev) {
     const shift = ev && ev.shiftKey;
     switch (action) {
       case 'advance':
-        if (FL.step(S)) {
-          save();
-          render();
-          $('#log').scrollTop = 0;
-        }
+        advance();
         return;
+      case 'auto':
+        ui.auto = !ui.auto;
+        renderTime();
+        if (ui.auto) advance();
+        else clearTimeout(ui.autoTimer);
+        return;
+      case 'tab':
+        ui.drawer = ui.drawer === el.dataset.tab ? null : el.dataset.tab;
+        break;
+      case 'close-drawer':
+        ui.drawer = null;
+        break;
+      case 'open-class':
+      case 'pick-class':
+        ui.cls = el.dataset.cls;
+        ui.drawer = 'passengers';
+        break;
       case 'ration':
         S.classes[el.dataset.cls].ration = +el.dataset.v;
         break;
@@ -421,14 +516,18 @@
       case 'job':
         FL.setJob(S, el.dataset.job, S.jobs[el.dataset.job] + +el.dataset.d * (shift ? 5 : 1));
         break;
-      case 'auto':
+      case 'autorepair':
         S.autoRepair = el.checked;
         break;
       case 'build':
         FL.buildCar(S, el.dataset.type);
         break;
+      case 'repair-id':
+        FL.repairCar(S, +el.dataset.id);
+        break;
       case 'car':
         ui.carId = +el.dataset.id;
+        FL.Map.selectedId = ui.carId;
         openModal('car');
         return;
       case 'repair':
@@ -444,7 +543,10 @@
         return;
       case 'choose':
         FL.resolveEvent(S, +el.dataset.i);
-        break;
+        save();
+        render();
+        scheduleAuto();
+        return;
       case 'help':
         openModal('intro');
         return;
@@ -452,7 +554,7 @@
         closeModal();
         return;
       case 'new':
-        if (S && !S.over && S.day > 1 && ui.modal !== 'intro') {
+        if (S && !S.over && S.day > 1) {
           openModal('confirm-new');
           return;
         }
@@ -461,6 +563,15 @@
       case 'new-yes':
         startNew();
         break;
+      case 'zoom-in':
+        FL.Map.zoomBy(1.25);
+        return;
+      case 'zoom-out':
+        FL.Map.zoomBy(0.8);
+        return;
+      case 'follow':
+        FL.Map.follow();
+        return;
       default:
         return;
     }
@@ -470,70 +581,53 @@
 
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-action]');
-    if (!el || el.disabled) return;
-    if (el.type === 'checkbox') return; // handled by change
+    if (!el || el.disabled || el.type === 'checkbox') return;
     act(el.dataset.action, el, ev);
   });
   document.addEventListener('change', (ev) => {
     const el = ev.target.closest('[data-action]');
     if (el && el.type === 'checkbox') act(el.dataset.action, el, ev);
   });
-  document.addEventListener('toggle', (ev) => {
-    const d = ev.target;
-    if (d.dataset && d.dataset.why) d.open ? ui.openWhy.add(d.dataset.why) : ui.openWhy.delete(d.dataset.why);
-  }, true);
   document.addEventListener('keydown', (ev) => {
     if (ev.target.closest('input, textarea, select')) return;
-    if (S.pendingEvent && !S.over && /^[1-9]$/.test(ev.key)) {
+    if (S.pendingEvent && !S.over && !ui.animating && /^[1-9]$/.test(ev.key)) {
       const btn = document.querySelector(`[data-action="choose"][data-i="${+ev.key - 1}"]`);
       if (btn && !btn.disabled) act('choose', btn, ev);
       return;
     }
-    if (ev.key === 'Escape' && (ui.modal === 'car' || ui.modal === 'intro' || ui.modal === 'confirm-new')) return closeModal();
-    if ((ev.key === ' ' || ev.key === 'Enter') && !ui.modal && !S.pendingEvent && !S.over) {
-      if (ev.target.closest('button') && ev.key === 'Enter') return;
-      ev.preventDefault();
-      act('advance', null, ev);
+    if (ev.key === 'Escape') {
+      if (ui.modal) return closeModal();
+      if (ui.drawer) {
+        ui.drawer = null;
+        return render();
+      }
     }
+    if (ui.modal || S.pendingEvent || S.over) return;
+    if (ev.key === ' ' || (ev.key === 'Enter' && !ev.target.closest('button'))) {
+      ev.preventDefault();
+      advance();
+    } else if (ev.key === 'a' || ev.key === 'A') act('auto', null, ev);
   });
   $('#modal').addEventListener('click', (ev) => {
-    if (ev.target.id === 'modal' && (ui.modal === 'car' || ui.modal === 'intro' || ui.modal === 'confirm-new') && !S.pendingEvent && !S.over) closeModal();
+    if (ev.target.id === 'modal' && ['car', 'intro', 'confirm-new'].includes(ui.modal)) closeModal();
   });
 
-  // ---------- snow ----------
-  const snow = { wind: 0.6, flakes: [] };
-  function initSnow() {
-    const cv = $('#snow');
-    const ctx = cv.getContext('2d');
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    function resize() {
-      cv.width = window.innerWidth;
-      cv.height = window.innerHeight;
-      const n = Math.round((cv.width * cv.height) / (reduce ? 40000 : 9000));
-      snow.flakes = Array.from({ length: n }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.8 + 0.4, v: Math.random() * 0.6 + 0.3 }));
-    }
-    resize();
-    window.addEventListener('resize', resize);
-    function frame() {
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      ctx.fillStyle = 'rgba(230,240,255,0.75)';
-      for (const f of snow.flakes) {
-        f.y += f.v * (reduce ? 0.3 : 1);
-        f.x -= (0.3 + snow.wind * 3.5) * f.r * (reduce ? 0.3 : 1);
-        if (f.y > cv.height) f.y = -2;
-        if (f.x < -2) f.x = cv.width + 2;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      requestAnimationFrame(frame);
-    }
-    frame();
-  }
-
   // ---------- boot ----------
+  for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = ic(el.dataset.icon) + el.innerHTML;
   S = loadSave() || FL.newGame();
+  ui.logSeen = S.log.length;
   ui.modal = 'intro';
-  initSnow();
+  FL.Map.init({
+    canvas: $('#map'),
+    minimap: $('#minimap'),
+    getState: () => S,
+    onCarClick: (id) => act('car', { dataset: { id } }),
+    onFollowChange: (f) => {
+      ui.following = f;
+      const b = $('#follow-btn');
+      if (b) b.classList.toggle('on', f);
+    },
+    onReady: () => $('#loading').classList.add('gone'),
+  });
   render();
 })();

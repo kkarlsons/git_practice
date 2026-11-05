@@ -18,7 +18,11 @@ Progress autosaves in your browser.
 
 ## How it works
 
-Each turn is one day. Set your policies, then press **Advance** (or Space).
+The game is a top-down map of a frozen world. Your train drives a loop of track through eight regions: ash plains, a mountain pass, a frozen sea, a drowned city, a tunnel, a glacier, a whiteout steppe and the terminus yards.
+
+Press **Next day** (or Space) and the train drives that day's distance across the map. Turn on **Auto** (or press A) to let the days roll; it pauses for every decision. Drag to pan, scroll or pinch to zoom, and click any car to inspect, repair or decouple it.
+
+Every system lives in a drawer on the dock: Passengers, Labour, Engine, Train and Log. The class bars on the left and the resource bar on top stay visible the whole time.
 
 | System | What you control | What it affects |
 |---|---|---|
@@ -39,8 +43,10 @@ css/style.css      all styling
 js/data.js         classes, cars, route, policies (tuning numbers live here)
 js/sim.js          simulation core: state, economy, the day step (no DOM)
 js/events.js       event deck
-js/ui.js           rendering and input
+js/map.js          procedural world map, track, animated train, camera
+js/ui.js           HUD, drawers, modals and input
 tools/sim-test.js  headless balance check
+tools/build-single.py  bundles everything into one HTML file for hosting
 ```
 
 ## Balance testing

@@ -2,65 +2,62 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Frostline</title>
     <meta name="description" content="Keep a perpetual train, and the classes aboard it, in balance as it circles a frozen world." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Big+Shoulders+Display:wght@600;700;800&display=swap" />
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
-    <canvas id="snow" aria-hidden="true"></canvas>
+    <div class="game" id="game">
+      <canvas id="map" class="map" aria-label="Map of the frozen world and the train"></canvas>
+      <div class="loading" id="loading">Laying track…</div>
 
-    <div class="app">
-      <header class="topbar">
+      <header class="hud-top">
         <div class="brand">
-          <span class="brand-mark">❄</span>
           <span class="brand-name">FROSTLINE</span>
+          <span class="day" id="day"></span>
         </div>
-        <div class="dayinfo" id="dayinfo"></div>
+        <div class="res-row" id="resources"></div>
         <div class="top-actions">
-          <button class="btn ghost" data-action="help">How to play</button>
-          <button class="btn ghost" data-action="new">New game</button>
+          <button class="icon-btn" data-action="help" data-icon="help" aria-label="How to play" title="How to play"></button>
+          <button class="icon-btn" data-action="new" data-icon="restart" aria-label="New journey" title="New journey"></button>
         </div>
       </header>
 
-      <section class="resources" id="resources"></section>
+      <div class="hud-left">
+        <div class="class-hud" id="class-hud"></div>
+        <div class="toasts" id="toasts" aria-live="polite"></div>
+      </div>
 
-      <section class="route" id="route"></section>
-
-      <section class="train-view" id="train-view">
-        <div class="sky"></div>
-        <div class="layer far"></div>
-        <div class="layer near"></div>
-        <div class="track"></div>
-        <div class="train-scroll" id="train-scroll">
-          <div class="train" id="train"></div>
+      <div class="hud-right">
+        <div class="minimap-wrap"><canvas id="minimap" aria-label="Minimap of the whole loop"></canvas></div>
+        <div class="region" id="region"></div>
+        <div class="map-ctrl">
+          <button class="icon-btn" data-action="zoom-in" data-icon="plus" aria-label="Zoom in" title="Zoom in"></button>
+          <button class="icon-btn" data-action="zoom-out" data-icon="minus" aria-label="Zoom out" title="Zoom out"></button>
+          <button class="icon-btn" id="follow-btn" data-action="follow" data-icon="target" aria-label="Follow the train" title="Follow the train"></button>
         </div>
-      </section>
+      </div>
 
       <div class="warnings" id="warnings"></div>
 
-      <main class="grid">
-        <section class="panel panel-classes">
-          <h2>Passengers</h2>
-          <div id="classes"></div>
-        </section>
-        <section class="panel panel-labor">
-          <h2>Labour</h2>
-          <div id="labor"></div>
-        </section>
-        <section class="panel panel-command">
-          <h2>Command</h2>
-          <div id="command"></div>
-        </section>
-        <section class="panel panel-log">
-          <h2>Logbook</h2>
-          <div id="log" class="log"></div>
-        </section>
-      </main>
+      <aside class="drawer" id="drawer" hidden>
+        <header class="drawer-head">
+          <h2 id="drawer-title"></h2>
+          <button class="icon-btn" data-action="close-drawer" data-icon="close" aria-label="Close panel"></button>
+        </header>
+        <div class="drawer-body" id="drawer-body"></div>
+      </aside>
 
-      <footer class="advance-bar">
-        <button class="btn primary big" id="advance" data-action="advance"></button>
-        <span class="kbd-hint">Space to advance · 1–3 to choose</span>
+      <footer class="hud-bottom">
+        <nav class="dock" id="dock" aria-label="Panels"></nav>
+        <div class="time-ctrl">
+          <button class="btn auto" id="auto" data-action="auto" title="Let the days roll (A)"></button>
+          <button class="btn next" id="advance" data-action="advance" title="Advance one day (Space)"></button>
+        </div>
       </footer>
     </div>
 
@@ -71,6 +68,7 @@
     <script src="js/data.js"></script>
     <script src="js/sim.js"></script>
     <script src="js/events.js"></script>
+    <script src="js/map.js"></script>
     <script src="js/ui.js"></script>
   </body>
 </html>
