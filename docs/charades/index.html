@@ -36,8 +36,10 @@ input::placeholder{color:#7b6680}form{display:grid;gap:12px}
 <script>{
 const ROOM=(location.hash.match(/^#([a-z0-9]{36})$/)||[])[1]||'';
 const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>(b%36).toString(36)).join('');
-// Words travel through two public MQTT relays, encrypted with a key that exists only in the join code.
+// Words travel through public relays (two MQTT, one HTTPS), encrypted with a key that exists only in the join code.
 const RELAYS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const NTFY='https://ntfy.sh/charades-pots-';
+let es=null;
 const topic=c=>'charades-pots/'+c.slice(0,12)+'/';
 const aes=async c=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.slice(12))),'AES-GCM',false,['encrypt','decrypt']);
 const seal=async(c,o)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),d=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await aes(c),new TextEncoder().encode(JSON.stringify(o))));const u=new Uint8Array(12+d.length);u.set(iv);u.set(d,12);return btoa(String.fromCharCode(...u))};
@@ -46,9 +48,12 @@ let links=[];
 const connect=()=>{if(!links.length&&self.mqtt)links=RELAYS.map(u=>{const m=mqtt.connect(u,{protocolVersion:5,reconnectPeriod:2000,connectTimeout:8000});m.on('error',()=>{});return m})};
 const valid=x=>x&&typeof x.id==='string'&&/^[a-z0-9]{10}$/.test(x.id)&&[0,1,2].includes(x.team)&&Array.isArray(x.words)&&x.words.length===3&&x.words.every(w=>typeof w==='string'&&w.trim()&&w.length<=60);
 const send=async o=>{connect();const b=await seal(ROOM,o);
- return Promise.race([Promise.any(links.map(m=>m.publishAsync(topic(ROOM)+o.id,b,{qos:1,retain:true,properties:{messageExpiryInterval:43200}}))),new Promise((_,n)=>setTimeout(n,12000))])};
+ const web=fetch(NTFY+ROOM.slice(0,12),{method:'POST',body:b}).then(q=>{if(!q.ok)throw 0});
+ return Promise.race([Promise.any([web,...links.map(m=>m.publishAsync(topic(ROOM)+o.id,b,{qos:1,retain:true,properties:{messageExpiryInterval:43200}}))]),new Promise((_,n)=>setTimeout(n,12000))])};
 const inbox=[];
-const listen=()=>{if(links.length)return;connect();links.forEach(m=>{
+const listen=()=>{if(es)return;es=new EventSource(NTFY+s.room.slice(0,12)+'/sse?since=12h');
+ es.onmessage=async e=>{try{const x=await unseal(s.room,JSON.parse(e.data).message);if(valid(x))inbox.push({x,done(){}})}catch{}};
+ if(links.length)return;connect();links.forEach(m=>{
  m.on('connect',()=>m.subscribe(topic(s.room)+'+',{qos:1}));
  m.on('message',async(t,p)=>{if(!p.length)return;try{const x=await unseal(s.room,p.toString());if(valid(x)&&t.endsWith('/'+x.id))inbox.push({x,done:()=>m.publish(t,'',{qos:1,retain:true})})}catch{}})})};
 const KEY='charades'+ROOM;
@@ -117,7 +122,7 @@ const since=Date.now();
 function poll(){
  if(ROOM||!s.game)return;listen();
  if(!['host','invite','ready'].includes(s.view))return;
- let m='';const on=links.some(l=>l.connected);
+ let m='';const on=es.readyState===1||links.some(l=>l.connected);if(es.readyState===2)es=null;
  for(const {x,done} of inbox.splice(0)){if(!s.game.ids.includes(x.id))m=add(x.team,x.id,x.words);save();done()}
  if(m||(on&&s.off)){s.off=false;s.note=m;save();draw()}
  else if(!on&&!s.off&&Date.now()-since>9000){s.off=true;s.note='No connection for scanned words. Retrying. You can still type words on this phone.';draw()}}
