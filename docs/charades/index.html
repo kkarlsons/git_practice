@@ -118,7 +118,7 @@ function finish(){clearInterval(tick);const u=s.game.turn;if(u.deck.length){u.lo
 function add(team,id,words){const g=s.game,to=next(team);
  if(g.ids.includes(id)){if(g.started)return 'Those words are already in.';g.pots=g.pots.map(p=>p.filter(x=>x.id!==id))}else g.ids.push(id);
  words.forEach(w=>g.pots[to].push({w,id}));return `${pl(words.length)} added to ${T[to].n}’s pot.`}
-const since=Date.now();
+s.off=false;const since=Date.now();
 function poll(){
  if(ROOM||!s.game)return;listen();
  if(!['host','invite','ready'].includes(s.view))return;
