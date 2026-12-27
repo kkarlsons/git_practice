@@ -24,7 +24,7 @@ input::placeholder{color:#7b6680}form{display:grid;gap:12px}
 .msg{background:var(--deep);border-radius:14px;padding:13px 15px}
 .btn input{position:absolute;opacity:0;width:1px;height:1px}
 .word{flex:1;display:grid;place-items:center;text-align:center;background:var(--slip);color:var(--dark);border-radius:8px;padding:20px;font:900 clamp(34px,11vw,64px)/1.1 ui-rounded,sans-serif;overflow-wrap:anywhere;min-height:260px}
-.end{margin-top:auto}.teams{display:grid;gap:12px}.teams button{justify-content:flex-start;gap:18px;font-size:28px;font-weight:900;text-align:start;padding:10px 18px;border-radius:22px}.teams small{display:block;font-size:16px;font-weight:700}.teams svg{display:block;width:84px;height:auto}
+.end{margin-top:auto}main:has(.teams){max-width:920px}.teams{display:grid;grid-auto-rows:1fr;gap:14px;min-height:80vh;min-height:80svh}.teams button{justify-content:flex-start;gap:18px;font-size:clamp(36px,10.5vw,64px);line-height:1;font-weight:900;text-align:start;padding:12px 20px;border-radius:28px}.teams small{display:block;font-size:17px;font-weight:700;margin-top:8px}.jar{flex:none;width:clamp(84px,25vw,140px)}.jar svg{display:block;width:100%;height:auto}
 .big{flex:1;display:grid;place-items:center;text-align:center;font-size:clamp(56px,18vw,110px);font-weight:900;line-height:1}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main id="app"><h1>Charades pots</h1></main>
@@ -92,11 +92,11 @@ write:()=>`<h1>${s.local?'Write, then pass it on':'Write three words'}</h1>
  <button>${s.local?'Drop in the pot':'Send my words'}</button></form>
  ${s.local?'<button class="quiet small end" data-a="host">Back</button>':''}`,
 sent:()=>`<h1>Your words are in</h1><p>They went to ${T[next(s.team)].n}’s pot. Keep them secret.</p>${pots([0,1,2].map(t=>t===next(s.team)?3:0),()=>'')}<button data-a="more">Write three more</button>`,
-host:()=>{const g=s.game,n=left(g);return `<h1>${n?'Who’s on stage?':'Add some words'}</h1><p>${n?'Tap your team to get a word.':'Everyone writes words on their own phone.'}</p>
- <div class="teams">${T.map((x,t)=>`<button data-a="stage" data-t="${t}" style="background:${x.c};color:${x.o}" ${g.pots[t].length?'':'disabled'}><span style="width:84px">${pot(t,g.pots[t].length)}</span><span>${x.n}<small>${pl(g.pots[t].length)} left</small></span></button>`).join('')}</div>${note()}
+host:()=>{const g=s.game;return `<h1 style="text-align:center">Select your team</h1>
+ <div class="teams">${T.map((x,t)=>`<button data-a="stage" data-t="${t}" style="background:${x.c};color:${x.o}" ${g.pots[t].length?'':'disabled'}><span class="jar">${pot(t,g.pots[t].length)}</span><span>${x.n}${g.pots[t].length?'':'<small>No words left</small>'}</span></button>`).join('')}</div>${note()}
  <button class="quiet small" data-a="invite">Show the join code</button>
  <button class="quiet small" data-a="local">Type words on this phone</button>
- <button class="quiet small" data-a="check">Check for new words</button><p id="live" style="font-size:14px;text-align:center">Version 9</p>
+ <button class="quiet small" data-a="check">Check for new words</button><p id="live" style="font-size:14px;text-align:center">Version 10</p>
  ${ask?'<div class="msg">This clears all the words.<div class="row" style="margin-top:10px"><button class="small" data-a="reset">Clear them</button><button class="small quiet" data-a="noask">Keep playing</button></div></div>':'<button class="quiet small" data-a="ask">New game</button>'}`},
 invite:()=>`<h1>Scan to add words</h1><p>Open your camera, scan, pick your team and write three.</p><div class="qr" role="img" aria-label="Code that opens this page">${qr(location.href.split('#')[0]+'#'+s.room)}</div>${pots(s.game.pots.map(p=>p.length),t=>pl(s.game.pots[t].length))}${note()}<button data-a="host">Done</button>`,
 word:()=>`<h1>${T[s.game.cur.t].n} team</h1><p>Only the person on stage should see this.</p><div class="word">${esc(s.game.cur.w)}</div><button data-a="act" style="min-height:76px;font-size:22px">I remember the word</button><button class="quiet small" data-a="wrong">Wrong team, go back</button>`,
